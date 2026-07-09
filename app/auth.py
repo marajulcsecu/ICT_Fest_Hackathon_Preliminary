@@ -10,17 +10,18 @@ from fastapi import Depends, Request
 from sqlalchemy.orm import Session
 
 from .config import (
-    ACCESS_TOKEN_EXPIRE_MINUTES,
+    ACCESS_TOKEN_EXPIRE_SECONDS,
     JWT_ALGORITHM,
     JWT_SECRET,
-    REFRESH_TOKEN_EXPIRE_DAYS,
+    REFRESH_TOKEN_EXPIRE_SECONDS,
 )
 from .database import get_db
 from .errors import AppError
 from .models import User
 
-# Access tokens presented to /auth/logout are recorded here so they can no
-# longer be used.
+# Access tokens presented to /auth/logout are recorded here (by jti) so they
+# can no longer be used. Refresh tokens are also tracked here once consumed
+# so they cannot be replayed.
 _revoked_tokens: set[str] = set()
 
 _PBKDF2_ROUNDS = 100_000
@@ -47,14 +48,13 @@ def _now_ts() -> int:
 
 def create_access_token(user: User) -> str:
     iat = _now_ts()
-    lifetime = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES * 60)
     payload = {
         "sub": str(user.id),
         "org": user.org_id,
         "role": user.role,
         "jti": uuid.uuid4().hex,
         "iat": iat,
-        "exp": iat + int(lifetime.total_seconds()),
+        "exp": iat + ACCESS_TOKEN_EXPIRE_SECONDS,
         "type": "access",
     }
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
@@ -62,14 +62,13 @@ def create_access_token(user: User) -> str:
 
 def create_refresh_token(user: User) -> str:
     iat = _now_ts()
-    lifetime = timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
     payload = {
         "sub": str(user.id),
         "org": user.org_id,
         "role": user.role,
         "jti": uuid.uuid4().hex,
         "iat": iat,
-        "exp": iat + int(lifetime.total_seconds()),
+        "exp": iat + REFRESH_TOKEN_EXPIRE_SECONDS,
         "type": "refresh",
     }
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
@@ -82,8 +81,16 @@ def decode_token(token: str) -> dict:
         raise AppError(401, "UNAUTHORIZED", "Invalid or expired token")
 
 
+def revoke_token_jti(jti: str) -> None:
+    _revoked_tokens.add(jti)
+
+
+def is_jti_revoked(jti: str) -> bool:
+    return jti in _revoked_tokens
+
+
 def revoke_access_token(payload: dict) -> None:
-    _revoked_tokens.add(payload["jti"])
+    revoke_token_jti(payload["jti"])
 
 
 def get_token_payload(request: Request) -> dict:
@@ -94,7 +101,8 @@ def get_token_payload(request: Request) -> dict:
     payload = decode_token(token)
     if payload.get("type") != "access":
         raise AppError(401, "UNAUTHORIZED", "Wrong token type")
-    if payload.get("sub") in _revoked_tokens:
+    jti = payload.get("jti")
+    if not jti or is_jti_revoked(jti):
         raise AppError(401, "UNAUTHORIZED", "Token has been revoked")
     return payload
 

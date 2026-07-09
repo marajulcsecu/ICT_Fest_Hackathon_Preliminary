@@ -8,7 +8,7 @@ import os
 JWT_SECRET = os.getenv("JWT_SECRET", "cowork-dev-secret-change-me")
 JWT_ALGORITHM = "HS256"
 
-ACCESS_TOKEN_EXPIRE_MINUTES = 15
-REFRESH_TOKEN_EXPIRE_DAYS = 7
+ACCESS_TOKEN_EXPIRE_SECONDS = 900  # 15 minutes per spec §4.8
+REFRESH_TOKEN_EXPIRE_SECONDS = 7 * 24 * 60 * 60  # 7 days per spec §4.8
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./cowork.db")
