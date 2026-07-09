@@ -1,6 +1,18 @@
+# Python
 __pycache__/
-*.pyc
-*.db
+*.py[cod]
+*.so
 .venv/
 venv/
-.pytest_cache/
+env/
+
+# Local DB
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs
+*.log
+
+# Smoke test scratch
+/tmp/*.json
