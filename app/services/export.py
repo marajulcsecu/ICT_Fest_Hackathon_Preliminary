@@ -4,6 +4,7 @@ import io
 
 from sqlalchemy.orm import Session
 
+from ..errors import AppError
 from ..models import Booking, Room
 from ..timeutils import iso_utc
 
@@ -19,21 +20,16 @@ EXPORT_HEADER = [
 ]
 
 
-def fetch_bookings_raw(db: Session, room_id: int) -> list[Booking]:
-    """Load every booking for a single room, ordered by id."""
-    return (
-        db.query(Booking)
-        .filter(Booking.room_id == room_id)
-        .order_by(Booking.id.asc())
-        .all()
-    )
-
-
 def _fetch_scoped(db: Session, org_id: int, user_id: int | None, room_id: int | None) -> list[Booking]:
     query = db.query(Booking).join(Room).filter(Room.org_id == org_id)
     if user_id is not None:
         query = query.filter(Booking.user_id == user_id)
     if room_id is not None:
+        # When a specific room is requested, ensure it belongs to the admin's org
+        # so cross-org room ids behave as not-found (404) rather than leaking rows.
+        room = db.query(Room).filter(Room.id == room_id, Room.org_id == org_id).first()
+        if room is None:
+            raise AppError(404, "ROOM_NOT_FOUND", "Room not found")
         query = query.filter(Booking.room_id == room_id)
     return query.order_by(Booking.id.asc()).all()
 
@@ -45,13 +41,10 @@ def generate_export(
     room_id: int | None,
     include_all: bool,
 ) -> str:
-    if include_all:
-        if room_id is not None:
-            rows = fetch_bookings_raw(db, room_id)
-        else:
-            rows = _fetch_scoped(db, org_id, None, None)
-    else:
-        rows = _fetch_scoped(db, org_id, user_id, room_id)
+    # ``include_all`` widens the user scope to everyone in the org, but the
+    # org scope itself is never widened — multi-tenancy per spec §4.9.
+    target_user = None if include_all else user_id
+    rows = _fetch_scoped(db, org_id, target_user, room_id)
 
     buffer = io.StringIO()
     writer = csv.writer(buffer)

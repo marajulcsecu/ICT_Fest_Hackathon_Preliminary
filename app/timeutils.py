@@ -5,12 +5,14 @@ from datetime import datetime, timezone
 def parse_input_datetime(value: str) -> datetime:
     """Parse an ISO 8601 datetime into a naive UTC datetime for storage.
 
-    Inputs that carry a UTC offset are normalized to UTC; naive inputs are
-    treated as UTC as-is.
+    Per spec §4.1: inputs carrying a UTC offset are converted to UTC; naive
+    inputs are treated as UTC. The DB stores naive UTC, so we strip tzinfo
+    after the conversion.
     """
     dt = datetime.fromisoformat(value)
     if dt.tzinfo is not None:
-        dt = dt.replace(tzinfo=None)
+        # Convert to UTC then drop tzinfo for storage (DB columns are naive UTC).
+        dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
     return dt
 
 
